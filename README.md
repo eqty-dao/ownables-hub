@@ -214,3 +214,10 @@ On the VPS, keep the production configuration under `~/ownables-hub` in the depl
 To enable deployment, add repository variables `HUB_DEPLOY_HOST`, `HUB_DEPLOY_USER`, and `HUB_DEPLOY_URL`, and add `HUB_DEPLOY_SSH_KEY` and `HUB_DEPLOY_KNOWN_HOSTS` to the GitHub `production` environment secrets. The deploy user needs Docker access. The workflow uses its short-lived GitHub token to pull the image. Point `HUB_HOST` at the VPS and expose HTTP and HTTPS for Caddy. The deployment runs migrations before updating the API and indexer, then probes the public health endpoint.
 
 For file-backed storage, the API and indexer share the persistent `/var/lib/ownables-hub` volume. Use distinct paths, for example `file:///var/lib/ownables-hub/archives` and `file:///var/lib/ownables-hub/quarantine`. Move any stored data before switching an existing deployment to object storage.
+
+
+### Shared HTTPS edge
+
+The shared Caddy proxy and public host routes are owned by [eqty-dao/caddy](https://github.com/eqty-dao/caddy). This repository's deployment updates only its Hub, indexer, migration and PostgreSQL services. The HTTP application joins the existing external `eqty-proxy` network with alias `ownables-hub`; PostgreSQL stays on the project-private default network. Provision that shared network before the first deployment of this configuration.
+
+Caddy keeps its own Compose project, certificate volumes and CI. Hub deployments do not copy, restart or reload it. During the initial migration, leave the old proxy container running as an orphan until the coordinated Caddy cutover has verified public HTTPS. Do not use `down`, `--remove-orphans` or volume deletion to perform that migration.

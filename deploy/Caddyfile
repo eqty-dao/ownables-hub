@@ -1,3 +1,0 @@
-{$HUB_HOST} {
-	reverse_proxy hub:8000
-}
