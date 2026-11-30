@@ -43,6 +43,10 @@ services:
 
   hub:
     <<: *hub
+    networks:
+      default: {}
+      proxy:
+        aliases: [ownables-hub]
     healthcheck:
       test:
         - CMD
@@ -58,24 +62,12 @@ services:
     <<: *hub
     command: ["node", "deploy/indexer-loop.mjs"]
 
-  proxy:
-    image: caddy:2-alpine
-    environment:
-      HUB_HOST: ${HUB_HOST}
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy-data:/data
-      - caddy-config:/config
-    depends_on:
-      hub:
-        condition: service_healthy
-    restart: unless-stopped
 
 volumes:
   postgres-data:
   hub-storage:
-  caddy-data:
-  caddy-config:
+
+networks:
+  proxy:
+    external: true
+    name: eqty-proxy

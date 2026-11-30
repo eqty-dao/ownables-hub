@@ -101,7 +101,7 @@ jobs:
           printf '%s\n' "$HUB_DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/hub-known-hosts"
           ssh_options=(-i "$RUNNER_TEMP/hub-key" -l "$HUB_DEPLOY_USER" -o BatchMode=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$RUNNER_TEMP/hub-known-hosts")
           archive="$RUNNER_TEMP/hub-compose.tar"
-          tar -cf "$archive" compose.production.yml deploy/Caddyfile
+          tar -cf "$archive" compose.production.yml
           ssh "${ssh_options[@]}" -- "$HUB_DEPLOY_HOST" 'mkdir -p "$HOME/ownables-hub" && tar -xf - -C "$HOME/ownables-hub"' < "$archive"
           printf '%s' "$GHCR_TOKEN" | ssh "${ssh_options[@]}" -- "$HUB_DEPLOY_HOST" "umask 077; export DOCKER_CONFIG=\"\$HOME/ownables-hub/.docker-deploy\"; docker login ghcr.io -u '$GITHUB_ACTOR' --password-stdin"
           ssh "${ssh_options[@]}" -- "$HUB_DEPLOY_HOST" bash -s -- "$HUB_IMAGE" <<'REMOTE'
@@ -111,10 +111,10 @@ jobs:
           export DOCKER_CONFIG="$PWD/.docker-deploy"
           trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
           compose=(docker compose --env-file deployment.env -f compose.production.yml)
+          docker network inspect eqty-proxy >/dev/null
           "${compose[@]}" pull hub indexer migrate
           "${compose[@]}" up -d --wait db
           "${compose[@]}" run --rm --no-deps -T migrate < /dev/null
-          "${compose[@]}" up -d --no-deps --wait hub indexer proxy
-          "${compose[@]}" exec -T proxy caddy reload --config - --adapter caddyfile < deploy/Caddyfile
+          "${compose[@]}" up -d --no-deps --wait hub indexer
           REMOTE
           curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 3 "${HUB_DEPLOY_URL%/}/health"
