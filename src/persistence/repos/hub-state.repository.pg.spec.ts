@@ -108,7 +108,7 @@ describeWithDatabase('HubStateRepository recipient discovery postgres integratio
     });
   });
 
-  it('removes NFT columns from an existing schema while retaining the Ownable record', async () => {
+  it('restores NFT columns on an upgraded schema while retaining the Ownable record', async () => {
     const schema = `hub_nft_removal_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     runMigrationsForSchema(schema, '1717197000000');
 
@@ -140,12 +140,13 @@ describeWithDatabase('HubStateRepository recipient discovery postgres integratio
            AND column_name IN ('nft_network', 'nft_contract_address', 'nft_token_id')`,
         [schema],
       );
-      expect(nftColumns.rows).toEqual([]);
+      expect(nftColumns.rows.map((row) => row.column_name).sort()).toEqual(['nft_contract_address', 'nft_network', 'nft_token_id']);
       const nftConstraint = await client.query(
         `SELECT conname FROM pg_constraint WHERE connamespace = $1::regnamespace AND conname = 'ownable_records_nft_unique'`,
         [schema],
       );
-      expect(nftConstraint.rows).toEqual([]);
+      expect(nftConstraint.rows).toEqual([{ conname: 'ownable_records_nft_unique' }]);
+      await client.query("UPDATE ownable_records SET nft_network = 'eip155:84532', nft_contract_address = '0xrestored', nft_token_id = '19' WHERE id = '00000000-0000-0000-0000-000000000019'");
       const stored = await client.query(
         `SELECT id, package_cid, prev_owner_address, subject_id FROM ownable_records WHERE id = $1`,
         ['00000000-0000-0000-0000-000000000019'],

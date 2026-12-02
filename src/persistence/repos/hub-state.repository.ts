@@ -6,6 +6,9 @@ export interface OwnableRecordInput {
   packageCid: string;
   prevOwnerAddress: string;
   subjectId?: string;
+  nftNetwork?: string;
+  nftContractAddress?: string;
+  nftTokenId?: string;
   chainFileName?: string;
 }
 
@@ -14,6 +17,9 @@ export interface OwnableRecord {
   packageCid: string;
   prevOwnerAddress: string;
   subjectId: string | null;
+  nftNetwork: string | null;
+  nftContractAddress: string | null;
+  nftTokenId: string | null;
   ownableId?: string | null;
   chainStorageKey?: string | null;
 }
@@ -166,6 +172,9 @@ export interface AvailableOwnableRow {
   ownerStateVersion: number;
   availableAt: string;
   issuerAddress: string;
+  nftNetwork: string | null;
+  nftContractAddress: string | null;
+  nftTokenId: string | null;
   ownableIdentity: string | null;
   chainStorageKey: string | null;
 }
@@ -179,6 +188,9 @@ export class HubStateRepository {
       input.packageCid,
       input.prevOwnerAddress,
       input.subjectId ?? null,
+      input.nftNetwork ?? null,
+      input.nftContractAddress ?? null,
+      input.nftTokenId ?? null,
       input.chainFileName ?? 'eventChain.json',
     ];
     const sql =
@@ -187,21 +199,30 @@ export class HubStateRepository {
              package_cid,
              prev_owner_address,
              subject_id,
+             nft_network,
+             nft_contract_address,
+             nft_token_id,
              chain_file_name
-           ) VALUES ($1, LOWER($2), LOWER($3), $4)
+           ) VALUES ($1, LOWER($2), LOWER($3), $4, $5, $6, $7)
            ON CONFLICT (subject_id) WHERE subject_id IS NOT NULL DO UPDATE SET
              package_cid = EXCLUDED.package_cid,
              prev_owner_address = EXCLUDED.prev_owner_address,
+             nft_network = EXCLUDED.nft_network,
+             nft_contract_address = EXCLUDED.nft_contract_address,
+             nft_token_id = EXCLUDED.nft_token_id,
              chain_file_name = EXCLUDED.chain_file_name,
              updated_at = NOW()
-           RETURNING id, package_cid AS "packageCid", prev_owner_address AS "prevOwnerAddress", subject_id AS "subjectId"`
+           RETURNING id, package_cid AS "packageCid", prev_owner_address AS "prevOwnerAddress", subject_id AS "subjectId", nft_network AS "nftNetwork", nft_contract_address AS "nftContractAddress", nft_token_id AS "nftTokenId"`
         : `INSERT INTO ownable_records (
              package_cid,
              prev_owner_address,
              subject_id,
+             nft_network,
+             nft_contract_address,
+             nft_token_id,
              chain_file_name
-           ) VALUES ($1, LOWER($2), LOWER($3), $4)
-           RETURNING id, package_cid AS "packageCid", prev_owner_address AS "prevOwnerAddress", subject_id AS "subjectId"`;
+           ) VALUES ($1, LOWER($2), LOWER($3), $4, $5, $6, $7)
+           RETURNING id, package_cid AS "packageCid", prev_owner_address AS "prevOwnerAddress", subject_id AS "subjectId", nft_network AS "nftNetwork", nft_contract_address AS "nftContractAddress", nft_token_id AS "nftTokenId"`;
 
     const result = await this.db.query<OwnableRecord>(sql, values);
 
@@ -210,7 +231,7 @@ export class HubStateRepository {
 
   async getOwnableByCid(cid: string): Promise<OwnableRecord | null> {
     const result = await this.db.query<OwnableRecord>(
-      `SELECT id, package_cid AS "packageCid", prev_owner_address AS "prevOwnerAddress", subject_id AS "subjectId", ownable_identity AS "ownableId", chain_storage_key AS "chainStorageKey"
+      `SELECT id, package_cid AS "packageCid", prev_owner_address AS "prevOwnerAddress", subject_id AS "subjectId", nft_network AS "nftNetwork", nft_contract_address AS "nftContractAddress", nft_token_id AS "nftTokenId", ownable_identity AS "ownableId", chain_storage_key AS "chainStorageKey"
        FROM ownable_records
        WHERE package_cid = $1
        ORDER BY updated_at DESC, created_at DESC
@@ -221,9 +242,20 @@ export class HubStateRepository {
     return result.rows[0] ?? null;
   }
 
+  async getOwnableByNft(nftNetwork: string, nftContractAddress: string, nftTokenId: string): Promise<OwnableRecord | null> {
+    const result = await this.db.query<OwnableRecord>(
+      `SELECT id, package_cid AS "packageCid", prev_owner_address AS "prevOwnerAddress", subject_id AS "subjectId", nft_network AS "nftNetwork", nft_contract_address AS "nftContractAddress", nft_token_id AS "nftTokenId"
+       FROM ownable_records
+       WHERE nft_network = $1 AND nft_contract_address = $2 AND nft_token_id = $3`,
+      [nftNetwork, nftContractAddress, nftTokenId],
+    );
+
+    return result.rows[0] ?? null;
+  }
+
   async getOwnableBySubjectId(subjectId: string): Promise<OwnableRecord | null> {
     const result = await this.db.query<OwnableRecord>(
-      `SELECT id, package_cid AS "packageCid", prev_owner_address AS "prevOwnerAddress", subject_id AS "subjectId", ownable_identity AS "ownableId", chain_storage_key AS "chainStorageKey"
+      `SELECT id, package_cid AS "packageCid", prev_owner_address AS "prevOwnerAddress", subject_id AS "subjectId", nft_network AS "nftNetwork", nft_contract_address AS "nftContractAddress", nft_token_id AS "nftTokenId", ownable_identity AS "ownableId", chain_storage_key AS "chainStorageKey"
        FROM ownable_records
        WHERE subject_id = LOWER($1)
        ORDER BY updated_at DESC, created_at DESC
@@ -236,7 +268,7 @@ export class HubStateRepository {
 
   async getOwnableByUploadDigest(uploadDigest: string): Promise<OwnableRecord | null> {
     const result = await this.db.query<OwnableRecord>(
-      `SELECT id, package_cid AS "packageCid", prev_owner_address AS "prevOwnerAddress", subject_id AS "subjectId", ownable_identity AS "ownableId", chain_storage_key AS "chainStorageKey"
+      `SELECT id, package_cid AS "packageCid", prev_owner_address AS "prevOwnerAddress", subject_id AS "subjectId", nft_network AS "nftNetwork", nft_contract_address AS "nftContractAddress", nft_token_id AS "nftTokenId", ownable_identity AS "ownableId", chain_storage_key AS "chainStorageKey"
        FROM ownable_records WHERE upload_digest = $1 ORDER BY updated_at DESC LIMIT 1`,
       [uploadDigest],
     );
@@ -421,6 +453,9 @@ export class HubStateRepository {
   }
 
   async publishQuarantinedUpload(input: {
+    nftNetwork?: string;
+    nftContractAddress?: string;
+    nftTokenId?: string;
     quarantineId: string;
     ownableId: string;
     packageCid: string;
@@ -445,14 +480,15 @@ export class HubStateRepository {
           throw new Error('QUARANTINE_UPLOAD_NOT_PROMOTABLE');
         }
         const recordResult = await client.query<OwnableRecord>(
-          `INSERT INTO ownable_records (package_cid, prev_owner_address, subject_id, chain_file_name, upload_digest, chain_storage_key, ownable_identity)
-           VALUES ($1, LOWER($2), LOWER($3), 'chain.json', $4, $5, $6)
+          `INSERT INTO ownable_records (package_cid, prev_owner_address, subject_id, chain_file_name, upload_digest, chain_storage_key, ownable_identity, nft_network, nft_contract_address, nft_token_id)
+           VALUES ($1, LOWER($2), LOWER($3), 'chain.json', $4, $5, $6, $7, $8, $9)
            ON CONFLICT (subject_id) WHERE subject_id IS NOT NULL DO UPDATE SET package_cid = EXCLUDED.package_cid,
              prev_owner_address = EXCLUDED.prev_owner_address, chain_file_name = EXCLUDED.chain_file_name,
              upload_digest = EXCLUDED.upload_digest, chain_storage_key = EXCLUDED.chain_storage_key,
-             ownable_identity = EXCLUDED.ownable_identity, updated_at = NOW()
-           RETURNING id, package_cid AS "packageCid", prev_owner_address AS "prevOwnerAddress", subject_id AS "subjectId", ownable_identity AS "ownableId", chain_storage_key AS "chainStorageKey"`,
-          [input.packageCid, input.previousOwnerAddress, input.subjectId, input.uploadDigest, input.chainStorageKey, input.ownableId],
+             ownable_identity = EXCLUDED.ownable_identity, nft_network = EXCLUDED.nft_network,
+             nft_contract_address = EXCLUDED.nft_contract_address, nft_token_id = EXCLUDED.nft_token_id, updated_at = NOW()
+           RETURNING id, package_cid AS "packageCid", prev_owner_address AS "prevOwnerAddress", subject_id AS "subjectId", nft_network AS "nftNetwork", nft_contract_address AS "nftContractAddress", nft_token_id AS "nftTokenId", ownable_identity AS "ownableId", chain_storage_key AS "chainStorageKey"`,
+          [input.packageCid, input.previousOwnerAddress, input.subjectId, input.uploadDigest, input.chainStorageKey, input.ownableId, input.nftNetwork ?? null, input.nftContractAddress ?? null, input.nftTokenId ?? null],
         );
         const record = recordResult.rows[0] as OwnableRecord;
         const ownerState = await client.query<{ version: number }>(
@@ -712,6 +748,9 @@ export class HubStateRepository {
          os.owner_state_version AS "ownerStateVersion",
          os.updated_at AS "availableAt",
          o.prev_owner_address AS "issuerAddress",
+         o.nft_network AS "nftNetwork",
+         o.nft_contract_address AS "nftContractAddress",
+         o.nft_token_id AS "nftTokenId",
          o.ownable_identity AS "ownableIdentity",
          o.chain_storage_key AS "chainStorageKey"
        FROM ownable_owner_state os

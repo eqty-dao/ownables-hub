@@ -17,7 +17,7 @@ describe('HubStateRepository', () => {
     repo = new HubStateRepository(db as any);
   });
 
-  it('upserts and resolves ownable lookups by cid and subject', async () => {
+  it('upserts and resolves ownable lookups by cid, nft, and subject', async () => {
     query.mockResolvedValueOnce({ rows: [{ id: 'own-1', packageCid: 'cid-1', prevOwnerAddress: '0xabc', subjectId: '0x11' }] });
     query.mockResolvedValueOnce({ rows: [{ id: 'own-1', packageCid: 'cid-1', prevOwnerAddress: '0xabc', subjectId: '0x11' }] });
     query.mockResolvedValueOnce({ rows: [{ id: 'own-1', packageCid: 'cid-1', prevOwnerAddress: '0xabc', subjectId: '0x11' }] });
@@ -27,14 +27,37 @@ describe('HubStateRepository', () => {
       packageCid: 'cid-1',
       prevOwnerAddress: '0xABC',
       subjectId: '0x11',
+      nftNetwork: 'eip155:base',
+      nftContractAddress: '0xNFT',
+      nftTokenId: '1',
     });
 
     const byCid = await repo.getOwnableByCid('cid-1');
+    const byNft = await repo.getOwnableByNft('eip155:base', '0xNFT', '1');
     const bySubject = await repo.getOwnableBySubjectId('0x11');
 
     expect(byCid?.packageCid).toBe('cid-1');
+    expect(byNft?.id).toBe('own-1');
     expect(bySubject?.subjectId).toBe('0x11');
-    expect(query.mock.calls.flatMap(([, values]) => values ?? [])).not.toContain('eip155:base');
+  });
+
+  it('persists NFT identity when publishing a quarantined upload', async () => {
+    const clientQuery = jest.fn().mockResolvedValue({ rows: [] });
+    clientQuery.mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ id: 'upload-1' }] })
+      .mockResolvedValueOnce({ rows: [{ id: 'own-1' }] })
+      .mockResolvedValueOnce({ rows: [{ version: 1 }] });
+    withClient.mockImplementation((fn) => fn({ query: clientQuery }));
+    await repo.publishQuarantinedUpload({
+      quarantineId: 'upload-1', ownableId: 'ownable-1', packageCid: 'cid-1', uploadDigest: 'digest',
+      previousOwnerAddress: '0xprevious', subjectId: '0xsubject', chainStorageKey: 'chain-key',
+      owner: '0xowner', ownerAccount: 'eip155:84532:0xowner', latestAppliedPublicEventId: null,
+      notification: {}, nftNetwork: 'eip155:84532', nftContractAddress: '0xnft', nftTokenId: '77',
+    });
+    expect(clientQuery).toHaveBeenNthCalledWith(3, expect.stringContaining('nft_token_id = EXCLUDED.nft_token_id'), [
+      'cid-1', '0xprevious', '0xsubject', 'digest', 'chain-key', 'ownable-1', 'eip155:84532', '0xnft', '77',
+    ]);
+    expect(clientQuery).toHaveBeenLastCalledWith('COMMIT');
   });
 
   it('reads bridged cid list by previous owner', async () => {
@@ -451,6 +474,9 @@ describe('HubStateRepository', () => {
           ownerStateVersion: 3,
           availableAt: '2026-06-06T10:01:00.000Z',
           issuerAddress: '0xissuer',
+          nftNetwork: 'eip155:base',
+          nftContractAddress: '0xnft',
+          nftTokenId: '1',
         },
       ],
     });

@@ -798,6 +798,36 @@ describe('OwnableService', () => {
     expect(mockClearRpc).toHaveBeenCalledWith(chain.id);
   });
 
+  it.each(['chain', 'replay', 'record'])('preserves NFT identity from %s during replay', async (source) => {
+    const { service, storage, hubState } = await buildService();
+    const chain = await createChain();
+    const nft = { network: 'eip155:84532', address: '0xabc', id: '77' };
+    if (source === 'chain') chain.events[0].parsedData.nft = nft;
+    if (source === 'replay') mockReplayInfo = { ...mockReplayInfo, nft };
+    if (source === 'record') hubState.getOwnableBySubjectId.mockResolvedValue({
+      id: 'id-1', packageCid: 'cid-1', nftNetwork: nft.network, nftContractAddress: nft.address, nftTokenId: nft.id,
+    });
+
+    let packageCid = 'cid-1';
+    if (source !== 'record') {
+      const result = await service.uploadOwnable(await createUploadBuffer(chain), BASE_SEPOLIA_NETWORK, undefined, false);
+      packageCid = result.cid;
+      expect(result).toEqual(expect.objectContaining({ nftNetwork: nft.network, smartContractAddress: nft.address, NftId: nft.id }));
+      expect(hubState.publishQuarantinedUpload).toHaveBeenCalledWith(expect.objectContaining({
+        nftNetwork: nft.network, nftContractAddress: nft.address, nftTokenId: nft.id,
+      }));
+    }
+    storage.getEventChain.mockResolvedValue(Buffer.from(JSON.stringify(chain.toJSON()), 'utf8'));
+    const zip = new JSZip();
+    zip.file('ownable_bg.wasm', Buffer.from([0x00]));
+    storage.getPackageZip.mockResolvedValue(await zip.generateAsync({ type: 'nodebuffer' }));
+    hubState.getOwnableBySubjectId.mockResolvedValue({
+      id: 'id-1', packageCid, nftNetwork: nft.network, nftContractAddress: nft.address, nftTokenId: nft.id,
+    });
+    const verification = await service.getOwnableVerification(chain.id, BASE_SEPOLIA_NETWORK);
+    expect(verification.nft).toEqual(nft);
+  });
+
   it('derives the owner account from the first event network_id', async () => {
     const { service, storage, hubState } = await buildService();
     const chain = await createSdkIssuedChain();

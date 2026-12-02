@@ -2274,16 +2274,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@ownables/core@npm:0.15.0":
-  version: 0.15.0
-  resolution: "@ownables/core@npm:0.15.0"
+"@ownables/core@npm:0.18.0":
+  version: 0.18.0
+  resolution: "@ownables/core@npm:0.18.0"
   dependencies:
     blockstore-core: "npm:^6.1.2"
     cbor-x: "npm:^1.6.0"
     eqty-core: "npm:^1.1.1"
     ipfs-unixfs-importer: "npm:^16.1.4"
     jszip: "npm:^3.10.1"
-  checksum: 10c0/12eba9c8c4862d6709c0ec96067fa88cc3a96d0eb8ebcf28e73b079997acbfac8283a277ecd0b7c0415c5c124ae96de5fc6a36625a0f024b9e6e96fbef1039db
+  checksum: 10c0/c4b623675b0b44f8a689bced3e45146075dad92c41e1c27ff4d3e1f4c9570a6b637647a96f29021be8941bd49fda22ea0de1c35f2f3853b26476df797070c97e
   languageName: node
   linkType: hard
 
@@ -2300,8 +2300,8 @@ __metadata:
     "@nestjs/schematics": "npm:^11.1.0"
     "@nestjs/swagger": "npm:^11.4.4"
     "@nestjs/testing": "npm:^11.1.24"
-    "@ownables/core": "npm:0.15.0"
-    "@ownables/platform-node": "npm:0.15.0"
+    "@ownables/core": "npm:0.18.0"
+    "@ownables/platform-node": "npm:0.18.0"
     "@semantic-release/commit-analyzer": "npm:^13.0.1"
     "@semantic-release/github": "npm:^12.0.8"
     "@semantic-release/release-notes-generator": "npm:^14.1.1"
@@ -2340,17 +2340,17 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@ownables/platform-node@npm:0.15.0":
-  version: 0.15.0
-  resolution: "@ownables/platform-node@npm:0.15.0"
+"@ownables/platform-node@npm:0.18.0":
+  version: 0.18.0
+  resolution: "@ownables/platform-node@npm:0.18.0"
   dependencies:
     "@babel/core": "npm:^7.28.4"
-    "@ownables/core": "npm:0.15.0"
+    "@ownables/core": "npm:0.18.0"
     any-bucket: "npm:^0.1.6"
     babel-plugin-remove-import-export: "npm:^1.1.1"
     cbor-x: "npm:^1.6.0"
     jszip: "npm:^3.10.1"
-  checksum: 10c0/86d3e620be1354707b7335a25c469139f8f913272fea8ed80afc594848930e34a41bc16bfbcc5ef4a36a3cb7276f09cf1dd1ee5e9353c3e04fd59252bad9fe83
+  checksum: 10c0/f92c4cc1e2458d363e15857db6153f6a95183ac8593ec51eed2523669cd8ef9effcbb5ee26a3da8d640850a95c9a35f666b10b73df5e36a5a1aaf9c73d17fe13
   languageName: node
   linkType: hard
 
