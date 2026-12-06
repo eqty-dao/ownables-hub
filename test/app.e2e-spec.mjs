@@ -42,6 +42,11 @@ async function buildChain(wallet) {
   const event = new Event({
     '@context': 'instantiate_msg.json',
     network_id: 84532,
+    nft: {
+      network: 'eip155:84532',
+      address: '0xabc0000000000000000000000000000000000001',
+      id: '1',
+    },
   });
 
   await event.addTo(chain).signWith({
@@ -246,7 +251,7 @@ function buildE2ERuntimeWasm(owner, events = []) {
   ]);
 }
 
-async function buildSupportedUploadArchive(attachment, events) {
+async function buildSupportedUploadArchive(attachment, events, nft) {
   const owner = ethers.Wallet.createRandom();
   const chain = EventChain.create(owner.address, 84532);
   const packageJson = JSON.stringify({ name: 'compiled-route-fixture', title: 'Compiled route fixture' });
@@ -261,6 +266,7 @@ async function buildSupportedUploadArchive(attachment, events) {
     package: packageCid,
     network_id: 84532,
     keywords: [],
+    ...(nft ? { nft } : {}),
   });
   const signer = {
     getAddress: async () => owner.address,
@@ -710,6 +716,7 @@ test('core packages provide the supported compatibility surface', async () => {
   const event = new Event({
     '@context': 'instantiate_msg.json',
     network_id: 84532,
+    nft: { network: 'eip155:84532', address: '0xabc', id: '1' },
   });
 
   await event.addTo(chain).signWith({
@@ -728,7 +735,9 @@ test('GET /info reports application metadata from the compiled Hub', { timeout: 
   const { archive, moduleImports } = await buildUnsupportedUploadArchive();
   const attachment = Buffer.from('Binary evidence\x00with exact bytes\xff', 'latin1');
   const attachmentCid = await calculateAttachmentCid(attachment);
-  const target = await buildSupportedUploadArchive(attachment);
+  const target = await buildSupportedUploadArchive(attachment, undefined, {
+    network: 'eip155:84532', address: '0xabc0000000000000000000000000000000000001', id: '77',
+  });
   const attributes = { consumable_type: 'paint' };
   const emitted = [{ type: 'consume', attributes: [{ key: 'consumable_type', value: 'paint' }] }];
   const middle = await buildSupportedUploadArchive(undefined, emitted);
@@ -947,6 +956,9 @@ test('GET /info reports application metadata from the compiled Hub', { timeout: 
   assert.equal(supportedUploadResponse.status, 201, 'Expected the canonical upload to create an Ownable');
   const supportedUpload = await supportedUploadResponse.json();
   assert.equal(supportedUpload.ownableId, chain.id);
+  assert.equal(supportedUpload.nftNetwork, chain.events[0].parsedData.nft.network);
+  assert.equal(supportedUpload.smartContractAddress, chain.events[0].parsedData.nft.address);
+  assert.equal(supportedUpload.NftId, chain.events[0].parsedData.nft.id);
   assert.equal(supportedUpload.cid, await calculateOwnablePackageCid([
     {
       path: 'package.json',
@@ -954,9 +966,6 @@ test('GET /info reports application metadata from the compiled Hub', { timeout: 
     },
     { path: 'ownable_bg.wasm', content: buildE2ERuntimeWasm(owner.address) },
   ]));
-  assert.equal(Object.hasOwn(supportedUpload, 'nftNetwork'), false);
-  assert.equal(Object.hasOwn(supportedUpload, 'smartContractAddress'), false);
-  assert.equal(Object.hasOwn(supportedUpload, 'NftId'), false);
   assert.equal(supportedUploadResponse.headers.get('location'), `/base-sepolia/ownables/${encodeURIComponent(chain.id)}`);
 
   const verificationResponse = await fetch(
@@ -966,7 +975,7 @@ test('GET /info reports application metadata from the compiled Hub', { timeout: 
   assert.equal(verificationResponse.status, 200, 'Expected the canonical verification response');
   const verification = await verificationResponse.json();
   assert.equal(verification.verified, true);
-  assert.equal(Object.hasOwn(verification, 'nft'), false);
+  assert.deepEqual(verification.nft, chain.events[0].parsedData.nft);
 
   const bundleResponse = await fetch(
     `http://127.0.0.1:${port}/base-sepolia/ownables/${encodeURIComponent(chain.id)}/bundle`,

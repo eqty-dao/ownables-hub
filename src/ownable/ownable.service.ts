@@ -20,6 +20,7 @@ import {
 import { NodePackageAssetIO } from '@ownables/platform-node';
 import { ConfigService, type HubNetworkContext } from '../common/config/config.service';
 import { CapacityError, ConflictError, NotFoundError, UserError } from '../interfaces/error';
+import { NFTInfo } from '../interfaces/OwnableInfo';
 import JSZip from 'jszip';
 import { EventChain } from 'eqty-core';
 import { ethers } from 'ethers';
@@ -56,6 +57,7 @@ interface ReplayDerivedState {
     latestReplayKey?: string;
   };
   ignoredPublicEvents: ReplayIgnoredPublicEvent[];
+  nftInfo: NFTInfo | null;
   ownerNetwork: string;
   ownerAccount: string | null;
   owner: string;
@@ -83,6 +85,7 @@ interface OwnableVerificationResponse {
     logIndex: number;
     reason: string;
   }>;
+  nft?: NFTInfo;
 }
 
 interface AvailableOwnablePackageMetadata {
@@ -342,6 +345,43 @@ export class OwnableService {
     }
   }
 
+  private parseNftInfoFromChain(chain: EventChain): NFTInfo {
+    const parsed = chain.events[0]?.parsedData;
+    if (!parsed?.nft?.network || !parsed?.nft?.address || parsed?.nft?.id === undefined) {
+      throw new UserError('Invalid event chain: missing NFT metadata in first event');
+    }
+    return { network: parsed.nft.network, address: parsed.nft.address, id: String(parsed.nft.id) };
+  }
+
+  private parseNftInfoFromOwnableInfo(info: unknown): NFTInfo | null {
+    const nft = (info as { nft?: { network?: string; address?: string; id?: string | number } } | null)?.nft;
+    if (!nft?.network || !nft.address || nft.id === undefined) {
+      return null;
+    }
+    return {
+      network: nft.network,
+      address: nft.address,
+      id: String(nft.id),
+    };
+  }
+
+  private parseNftInfoFromRecord(
+    record: {
+      nftNetwork: string | null;
+      nftContractAddress: string | null;
+      nftTokenId: string | null;
+    } | null,
+  ): NFTInfo | null {
+    if (!record?.nftNetwork || !record.nftContractAddress || record.nftTokenId === null) {
+      return null;
+    }
+    return {
+      network: record.nftNetwork,
+      address: record.nftContractAddress,
+      id: record.nftTokenId,
+    };
+  }
+
   private publicEventSubjectId(ownableId: string): string {
     return ethers.keccak256(ethers.getBytes(ownableId)).toLowerCase();
   }
@@ -355,6 +395,31 @@ export class OwnableService {
     const chain = EventChain.from(JSON.parse(chainBuffer.toString('utf8')));
     this.validateEventChain(chain);
     return chain.id;
+  }
+
+  private async deriveNftInfo(chain: EventChain, replayInfo?: unknown): Promise<NFTInfo | null> {
+    try {
+      return this.parseNftInfoFromChain(chain);
+    } catch (error) {
+      if (
+        !(error instanceof UserError) ||
+        error.message !== 'Invalid event chain: missing NFT metadata in first event'
+      ) {
+        throw error;
+      }
+    }
+
+    const replayNftInfo = this.parseNftInfoFromOwnableInfo(replayInfo);
+    if (replayNftInfo) {
+      return replayNftInfo;
+    }
+
+    const persistedNftInfo = this.parseNftInfoFromRecord(await this.getOwnableRecordByOwnableId(chain.id));
+    if (persistedNftInfo) {
+      return persistedNftInfo;
+    }
+
+    return null;
   }
 
   private deriveOwnerNetwork(chain: EventChain): string {
@@ -741,7 +806,6 @@ export class OwnableService {
       isClosable: false,
       isConsumable: false,
       isConsumer: false,
-      isLockable: false,
       isTransferable: false,
       versions: [{ date: new Date(), cid: packageCid }],
     };
@@ -794,10 +858,13 @@ export class OwnableService {
       const latestAppliedPublicEventId = indexedEventsWithRowId
         .filter(({ event }) => appliedReplayKeys.has(replayKey(event))).at(-1)?.rowId ?? null;
 
+      const nftInfo = await this.deriveNftInfo(chain, info);
+
       return {
         anchorVerification,
         freshness,
         ignoredPublicEvents: replay.ignoredPublicEvents,
+        nftInfo,
         ownerNetwork,
         ownerAccount: this.deriveOwnerAccount(owner, ownerNetwork),
         owner,
@@ -913,6 +980,7 @@ export class OwnableService {
       freshness: replayState.freshness,
       anchorVerification: replayState.anchorVerification,
       ignoredPublicEvents: this.sanitizeIgnoredPublicEvents(replayState.ignoredPublicEvents),
+      ...(replayState.nftInfo ? { nft: replayState.nftInfo } : {}),
     };
   }
 
@@ -1132,6 +1200,9 @@ export class OwnableService {
     }
     const entry = await this.availableEntry(prepared, replayState);
     await this.hubState.publishQuarantinedUpload({
+      nftNetwork: replayState.nftInfo?.network,
+      nftContractAddress: replayState.nftInfo?.address,
+      nftTokenId: replayState.nftInfo?.id,
       quarantineId,
       ownableId: prepared.ownableId,
       packageCid: prepared.cid,
@@ -1151,6 +1222,13 @@ export class OwnableService {
       cid: prepared.cid,
       owner: replayState.owner,
       ownerAccount: replayState.ownerAccount,
+      ...(replayState.nftInfo
+        ? {
+            nftNetwork: replayState.nftInfo.network,
+            smartContractAddress: replayState.nftInfo.address,
+            NftId: replayState.nftInfo.id,
+          }
+        : {}),
     };
   }
 
