@@ -244,7 +244,7 @@ export class HubStateRepository {
 
   async getOwnableByNft(nftNetwork: string, nftContractAddress: string, nftTokenId: string): Promise<OwnableRecord | null> {
     const result = await this.db.query<OwnableRecord>(
-      `SELECT id, package_cid AS "packageCid", prev_owner_address AS "prevOwnerAddress", subject_id AS "subjectId", nft_network AS "nftNetwork", nft_contract_address AS "nftContractAddress", nft_token_id AS "nftTokenId"
+      `SELECT id, package_cid AS "packageCid", prev_owner_address AS "prevOwnerAddress", subject_id AS "subjectId", nft_network AS "nftNetwork", nft_contract_address AS "nftContractAddress", nft_token_id AS "nftTokenId", ownable_identity AS "ownableId", chain_storage_key AS "chainStorageKey"
        FROM ownable_records
        WHERE nft_network = $1 AND nft_contract_address = $2 AND nft_token_id = $3`,
       [nftNetwork, nftContractAddress, nftTokenId],
@@ -463,7 +463,8 @@ export class HubStateRepository {
     previousOwnerAddress: string;
     subjectId: string;
     chainStorageKey: string;
-    owner: string;
+    owner: string | null;
+    nftDeploymentBlock?: string;
     ownerAccount: string | null;
     latestAppliedPublicEventId: string | null;
     notification: unknown;
@@ -480,18 +481,18 @@ export class HubStateRepository {
           throw new Error('QUARANTINE_UPLOAD_NOT_PROMOTABLE');
         }
         const recordResult = await client.query<OwnableRecord>(
-          `INSERT INTO ownable_records (package_cid, prev_owner_address, subject_id, chain_file_name, upload_digest, chain_storage_key, ownable_identity, nft_network, nft_contract_address, nft_token_id)
-           VALUES ($1, LOWER($2), LOWER($3), 'chain.json', $4, $5, $6, $7, $8, $9)
+          `INSERT INTO ownable_records (package_cid, prev_owner_address, subject_id, chain_file_name, upload_digest, chain_storage_key, ownable_identity, nft_network, nft_contract_address, nft_token_id, nft_deployment_block)
+           VALUES ($1, LOWER($2), LOWER($3), 'chain.json', $4, $5, $6, $7, $8, $9, $10)
            ON CONFLICT (subject_id) WHERE subject_id IS NOT NULL DO UPDATE SET package_cid = EXCLUDED.package_cid,
              prev_owner_address = EXCLUDED.prev_owner_address, chain_file_name = EXCLUDED.chain_file_name,
              upload_digest = EXCLUDED.upload_digest, chain_storage_key = EXCLUDED.chain_storage_key,
              ownable_identity = EXCLUDED.ownable_identity, nft_network = EXCLUDED.nft_network,
-             nft_contract_address = EXCLUDED.nft_contract_address, nft_token_id = EXCLUDED.nft_token_id, updated_at = NOW()
+             nft_contract_address = EXCLUDED.nft_contract_address, nft_token_id = EXCLUDED.nft_token_id, nft_deployment_block = EXCLUDED.nft_deployment_block, updated_at = NOW()
            RETURNING id, package_cid AS "packageCid", prev_owner_address AS "prevOwnerAddress", subject_id AS "subjectId", nft_network AS "nftNetwork", nft_contract_address AS "nftContractAddress", nft_token_id AS "nftTokenId", ownable_identity AS "ownableId", chain_storage_key AS "chainStorageKey"`,
-          [input.packageCid, input.previousOwnerAddress, input.subjectId, input.uploadDigest, input.chainStorageKey, input.ownableId, input.nftNetwork ?? null, input.nftContractAddress ?? null, input.nftTokenId ?? null],
+          [input.packageCid, input.previousOwnerAddress, input.subjectId, input.uploadDigest, input.chainStorageKey, input.ownableId, input.nftNetwork ?? null, input.nftContractAddress ?? null, input.nftTokenId ?? null, input.nftDeploymentBlock ?? null],
         );
         const record = recordResult.rows[0] as OwnableRecord;
-        const ownerState = await client.query<{ version: number }>(
+        const ownerState = input.owner === null ? undefined : await client.query<{ version: number }>(
           `INSERT INTO ownable_owner_state (ownable_id, current_owner_address, current_owner_account, last_applied_public_event_id, owner_state_version)
            VALUES ($1, LOWER($2), $3, $4, 1)
            ON CONFLICT (ownable_id) DO UPDATE SET current_owner_address = EXCLUDED.current_owner_address,
@@ -509,8 +510,8 @@ export class HubStateRepository {
            promotion_lease_expires_at = NULL, updated_at = NOW() WHERE id = $1 AND status = 'promoting'`,
           [input.quarantineId],
         );
-        const version = ownerState.rows[0]?.version ?? 1;
-        await client.query('SELECT pg_notify($1, $2)', [
+        const version = ownerState?.rows[0]?.version ?? 1;
+        if (input.ownerAccount) await client.query('SELECT pg_notify($1, $2)', [
           'ownables_available_ownables',
           JSON.stringify({ transition: { recordId: record.id, ownerAccount: input.ownerAccount, ownerStateVersion: version }, notification: input.notification }),
         ]);
@@ -736,6 +737,63 @@ export class HubStateRepository {
       ],
       client,
     );
+  }
+
+  async listIndexedNfts(network: string) {
+    const result = await this.db.query<{
+      recordId: string; ownableId: string; packageCid: string; issuer: string;
+      address: string; tokenId: string; deploymentBlock: string; observedBlock: string | null;
+    }>(
+      `SELECT id AS "recordId", ownable_identity AS "ownableId", package_cid AS "packageCid",
+         prev_owner_address AS issuer, nft_contract_address AS address, nft_token_id AS "tokenId",
+         nft_deployment_block::text AS "deploymentBlock", nft_observed_block::text AS "observedBlock"
+       FROM ownable_records WHERE nft_network = $1 AND nft_deployment_block IS NOT NULL`,
+      [network],
+    );
+    return result.rows;
+  }
+
+  async advanceNftCursor(recordId: string, block: bigint) {
+    await this.db.query(`UPDATE ownable_records SET nft_observed_block = $2
+      WHERE id = $1 AND nft_observed_block < $2`, [recordId, block.toString()]);
+  }
+
+  async recordNftOwnership(recordId: string, block: bigint, holder: string | null, account: string | null, entry: unknown) {
+    await this.db.withClient(async (client) => {
+      await client.query('BEGIN');
+      try {
+        const updated = await client.query(
+          `UPDATE ownable_records SET nft_observed_block = $2
+           WHERE id = $1 AND (nft_observed_block IS NULL OR nft_observed_block < $2)`,
+          [recordId, block.toString()],
+        );
+        if (updated.rowCount && holder && account) {
+          const changed = await client.query<{ version: number }>(
+            `INSERT INTO ownable_owner_state (ownable_id, current_owner_address, current_owner_account, owner_state_version)
+             VALUES ($1, LOWER($2), $3, 1)
+             ON CONFLICT (ownable_id) DO UPDATE SET current_owner_address = EXCLUDED.current_owner_address,
+               current_owner_account = EXCLUDED.current_owner_account,
+               owner_state_version = ownable_owner_state.owner_state_version + 1, updated_at = NOW()
+             WHERE ownable_owner_state.current_owner_account IS DISTINCT FROM EXCLUDED.current_owner_account
+             RETURNING owner_state_version AS version`,
+            [recordId, holder, account],
+          );
+          if (changed.rows[0]) await client.query('SELECT pg_notify($1, $2)', [
+            'ownables_available_ownables',
+            JSON.stringify({
+              transition: { recordId, ownerAccount: account, ownerStateVersion: changed.rows[0].version },
+              notification: { owner: account, entry },
+            }),
+          ]);
+        } else if (updated.rowCount) {
+          await client.query('DELETE FROM ownable_owner_state WHERE ownable_id = $1', [recordId]);
+        }
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      }
+    });
   }
 
   async listAvailableOwnablesByOwnerAccount(ownerAccount: string): Promise<AvailableOwnableRow[]> {

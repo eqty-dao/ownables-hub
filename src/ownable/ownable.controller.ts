@@ -76,6 +76,13 @@ export class OwnableController {
     }
   }
 
+  @Get('nft/:contract/:tokenId')
+  async byNft(@Param('network') network: string, @Param('contract') contract: string, @Param('tokenId') tokenId: string, @Res() res: Response) {
+    try {
+      return res.json(await this.ownableService.getOwnableForNft(this.config.resolveHubNetwork(network), contract, tokenId));
+    } catch (error) { return writeHttpError(res, error); }
+  }
+
   @Get(':id/bundle')
   @ApiParam({ name: 'id' })
   @Header('Content-type', 'application/zip')
