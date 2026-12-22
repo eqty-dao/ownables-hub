@@ -55,7 +55,7 @@ describe('HubStateRepository', () => {
       notification: {}, nftNetwork: 'eip155:84532', nftContractAddress: '0xnft', nftTokenId: '77',
     });
     expect(clientQuery).toHaveBeenNthCalledWith(3, expect.stringContaining('nft_token_id = EXCLUDED.nft_token_id'), [
-      'cid-1', '0xprevious', '0xsubject', 'digest', 'chain-key', 'ownable-1', 'eip155:84532', '0xnft', '77',
+      'cid-1', '0xprevious', '0xsubject', 'digest', 'chain-key', 'ownable-1', 'eip155:84532', '0xnft', '77', null,
     ]);
     expect(clientQuery).toHaveBeenLastCalledWith('COMMIT');
   });

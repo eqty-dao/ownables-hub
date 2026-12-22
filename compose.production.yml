@@ -4,6 +4,8 @@ x-hub: &hub
     - ${HUB_RUNTIME_ENV_FILE:-./deploy/hub.env}
   environment:
     NODE_ENV: production
+    PUBLIC_TESTNET_NFT_DISCOVERY_ENABLED: ${PUBLIC_TESTNET_NFT_DISCOVERY_ENABLED:-true}
+    INDEXER_LOG_BLOCK_RANGE: ${INDEXER_LOG_BLOCK_RANGE:-200}
     PORT: "8000"
     PUBLIC_BASE_URL: https://${HUB_HOST:?Set HUB_HOST to the Hub hostname}
     SIWE_DOMAIN: ${HUB_HOST}

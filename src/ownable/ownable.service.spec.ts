@@ -329,7 +329,7 @@ describe('OwnableService', () => {
     },
   });
 
-  const buildService = async () => {
+  const buildService = async (configOverrides = {}) => {
     let stagedContents = Buffer.alloc(0);
     const storage = {
       storePackageArtifacts: jest.fn().mockResolvedValue(undefined),
@@ -425,7 +425,7 @@ describe('OwnableService', () => {
       return { ...input, id: 'quarantine-1', status: 'promoting', expiresAt: '2026-11-03T00:00:00.000Z' };
     });
     const service = new OwnableService(
-      buildConfig() as any,
+      { ...buildConfig(), ...configOverrides } as any,
       storage as any,
       hubState as any,
       ownableTransport as any,
@@ -1564,6 +1564,30 @@ describe('OwnableService', () => {
         },
       },
     ]);
+  });
+
+  it('limits public testnet discovery to verified NFT records and notifications', async () => {
+    const { service, hubState, ownableTransport } = await buildService({
+      isLocalDevRecipientDiscoveryEnabled: () => false,
+      isPublicTestnetNftDiscoveryEnabled: (network: { slug: string }) => network.slug === 'base-sepolia',
+    });
+    const owner = `eip155:84532:${REPLAY_OWNER_WALLET.address.toLowerCase()}`;
+    await expect(service.getAvailableOwnables(REPLAY_OWNER_WALLET.address, BASE_SEPOLIA_NETWORK))
+      .resolves.toEqual({ owner, entries: [] });
+    expect(hubState.listAvailableOwnablesByOwnerAccount).toHaveBeenCalledWith(owner, true);
+    await expect(service.getAvailableOwnables(REPLAY_OWNER_WALLET.address, BASE_NETWORK))
+      .rejects.toThrow('RECIPIENT_DISCOVERY_DISABLED');
+
+    const messages = new Subject<any>();
+    ownableTransport.watchAvailableOwnables.mockReturnValue(messages);
+    const received = jest.fn();
+    const subscription = service.streamAvailableOwnables(REPLAY_OWNER_WALLET.address, BASE_SEPOLIA_NETWORK)
+      .subscribe(received);
+    messages.next({ owner, entry: { id: 'legacy' } });
+    messages.next({ owner, verifiedNft: true, entry: { id: 'verified' } });
+    expect(received).toHaveBeenCalledTimes(1);
+    expect(received).toHaveBeenCalledWith({ type: 'available-ownable', data: { owner, entry: { id: 'verified' } } });
+    subscription.unsubscribe();
   });
 
   it('keeps discovery stream separate and live-only for one owner account', async () => {

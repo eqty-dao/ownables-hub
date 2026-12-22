@@ -49,6 +49,8 @@ describe('IndexerService', () => {
 
   const ownableService = {
     promoteQuarantinedUploads: jest.fn(),
+    indexNftTransfers: jest.fn(),
+
   } as unknown as OwnableService;
 
   let service: IndexerService;

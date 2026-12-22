@@ -5,9 +5,9 @@ import { HubStateRepository, type IndexerCursorState } from '../persistence/repo
 import { OwnableTransportService } from '../ownable/ownable-transport.service';
 import { EVM_RPC_PROVIDER_FACTORY, type EvmRpcProviderFactory } from './indexer.tokens';
 import { OwnableService } from '../ownable/ownable.service';
+import { indexerLogBlockRange } from './log-block-range';
 
 const ANCHOR_CURSOR_NAME = 'anchor-public-events';
-const MAX_LOG_BLOCK_RANGE = 2_000n;
 
 const ANCHOR_EVENT_ABI = [
   'event Anchored(bytes32 indexed key, bytes32 value, address indexed sender, uint64 timestamp)',
@@ -79,14 +79,18 @@ export class IndexerService {
     await this.assertProviderChainId(provider, slot);
     const head = await provider.getBlockNumber();
     const toBlock = BigInt(head);
+    await this.ownableService.indexNftTransfers({
+      ...slot, slug: slot.slotName === 'testnet' ? 'base-sepolia' : 'base', caip2: `eip155:${slot.chainId}`,
+    }, toBlock);
     if (fromBlock > toBlock) {
       this.logger.log(`Slot ${slot.slotName}: no new blocks (from=${fromBlock.toString()}, head=${toBlock.toString()})`);
       await this.ownableService.promoteQuarantinedUploads();
       return;
     }
 
-    for (let windowFrom = fromBlock; windowFrom <= toBlock; windowFrom += MAX_LOG_BLOCK_RANGE) {
-      const windowTo = windowFrom + MAX_LOG_BLOCK_RANGE - 1n <= toBlock ? windowFrom + MAX_LOG_BLOCK_RANGE - 1n : toBlock;
+    const logBlockRange = indexerLogBlockRange();
+    for (let windowFrom = fromBlock; windowFrom <= toBlock; windowFrom += logBlockRange) {
+      const windowTo = windowFrom + logBlockRange - 1n <= toBlock ? windowFrom + logBlockRange - 1n : toBlock;
       const rawLogs = await provider.getLogs({
         address: slot.anchorContractAddress,
         fromBlock: Number(windowFrom),

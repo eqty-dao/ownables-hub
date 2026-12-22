@@ -1,3 +1,7 @@
+import { indexerLogBlockRange } from '../indexer/log-block-range';
+import { NftService } from '@ownables/adapter-viem';
+import { createPublicClient, http, parseAbiItem, getAddress } from 'viem';
+import { nftInfo as readNftInfo, parseNftContractActions, validateNft } from '@ownables/core';
 import { Injectable, MessageEvent, StreamableFile } from '@nestjs/common';
 import {
   type AnchorValidationResult,
@@ -60,7 +64,8 @@ interface ReplayDerivedState {
   nftInfo: NFTInfo | null;
   ownerNetwork: string;
   ownerAccount: string | null;
-  owner: string;
+  owner: string | null;
+  nftDeploymentBlock?: string;
   latestAppliedPublicEventId: string | null;
   missingConsumptionAnchors?: boolean;
   unprovenHistoricalConsumption?: boolean;
@@ -71,7 +76,7 @@ interface OwnableVerificationResponse {
   ownableId: string;
   packageCid: string;
   verified: boolean;
-  owner: string;
+  owner: string | null;
   ownerAccount: string | null;
   freshness: {
     stale: boolean;
@@ -337,6 +342,72 @@ export class OwnableService {
     private readonly replay: OwnableReplayService,
     private readonly quarantine: QuarantineService,
   ) {}
+
+  private readonly nftReaders = new Map<string, NftService>();
+  private nftReader(network: HubNetworkContext): NftService {
+    if (!network.anchorContractAddress) throw new UserError('NFT profile requires the network Anchor');
+    const key = `${network.caip2}:${network.rpcUrl}:${network.anchorContractAddress}`;
+    let reader = this.nftReaders.get(key);
+    if (!reader) {
+      reader = new NftService(createPublicClient({ transport: http(network.rpcUrl) }) as unknown as import("viem").PublicClient, undefined, network.anchorContractAddress);
+      this.nftReaders.set(key, reader);
+    }
+    return reader;
+  }
+
+  async indexNftTransfers(network: HubNetworkContext, head: bigint): Promise<void> {
+    const records = await this.hubState.listIndexedNfts(network.caip2);
+    if (!records.length) return;
+    const client = createPublicClient({ transport: http(network.rpcUrl) });
+    const transfer = parseAbiItem('event Transfer(address indexed from, address indexed to, uint256 indexed tokenId)');
+    const maxBlockSpan = indexerLogBlockRange() - 1n;
+    for (const record of records) {
+      const from = BigInt(record.observedBlock ?? record.deploymentBlock) + (record.observedBlock === null ? 0n : 1n);
+      if (from > head) continue;
+      const nft = validateNft({ network: network.caip2, address: record.address, id: record.tokenId }, record.ownableId);
+      // Backfill multiple bounded queries so an older deployment can catch up in one run.
+      const end = from + (maxBlockSpan + 1n) * 20n - 1n;
+      const to = end < head ? end : head;
+      let sawTransfer = false;
+      for (let cursor = from; cursor <= to; cursor += maxBlockSpan + 1n) {
+        const windowEnd = cursor + maxBlockSpan < to ? cursor + maxBlockSpan : to;
+        const logs = await client.getLogs({
+          address: getAddress(nft.address), event: transfer, args: { tokenId: BigInt(nft.id) },
+          fromBlock: cursor, toBlock: windowEnd, strict: true,
+        });
+        if (logs.length) sawTransfer = true;
+      }
+      if (!sawTransfer && record.observedBlock !== null) {
+        await this.hubState.advanceNftCursor(record.recordId, to);
+        continue;
+      }
+      const observation = await this.nftReader(network).ownershipAt(nft, to);
+      const holder = observation.status === 'minted' ? observation.holder : null;
+      const account = holder ? this.ownerAccountForAddress(holder, network) : null;
+      const metadata = holder ? await this.readAvailableOwnablePackageMetadata(record.packageCid) : undefined;
+      const entry = metadata && {
+        id: record.ownableId, title: metadata.title, description: metadata.description, issuer: record.issuer,
+        availableAt: new Date().toISOString(), package: { cid: record.packageCid, thumbnailUrl: metadata.thumbnailUrl ?? null },
+      };
+      await this.hubState.recordNftOwnership(record.recordId, to, holder, account, entry);
+    }
+  }
+
+  async getOwnableForNft(network: HubNetworkContext, address: string, tokenId: string) {
+    let nft: NFTInfo;
+    try { nft = validateNft({ network: network.caip2, address, id: tokenId }); }
+    catch (error) { return invalidBundle(error); }
+    const record = await this.hubState.getOwnableByNft(nft.network, nft.address, nft.id);
+    if (!record?.ownableId || this.publicEventSubjectId(record.ownableId) !== ethers.toBeHex(BigInt(nft.id), 32)) {
+      throw new NotFoundError('NFT has no published Ownable');
+    }
+    const verification = await this.getOwnableVerification(record.ownableId, network);
+    if (!verification.verified || verification.nft?.id !== nft.id || verification.nft.address !== nft.address) {
+      throw new NotFoundError('NFT has no verified Ownable');
+    }
+    const path = `/${network.slug}/ownables/${encodeURIComponent(record.ownableId)}`;
+    return { ...verification, bundle: `${path}/bundle`, verification: `${path}/verification` };
+  }
 
   private validateEventChain(chain: EventChain): void {
     if (!chain.events.length) throw new UserError('Empty event chain');
@@ -740,6 +811,17 @@ export class OwnableService {
     this.validateEventChain(chain);
     const ownerNetwork = this.assertChainMatchesNetwork(chain, network);
     const identity = this.indexedIdentity(network);
+    const declaration = files.get('contract-actions.json');
+    const genesis = chain.events[0].parsedData;
+    const automaticNft = genesis.nft?.network && genesis.nft.address && genesis.nft.id === undefined;
+    if (!!declaration !== !!automaticNft) throw new UserError('NFT profile and signed binding must be provided together');
+    if (declaration) {
+      try { parseNftContractActions(JSON.parse(Buffer.from(declaration).toString('utf8'))); }
+      catch (error) { invalidBundle(error); }
+      if (chain.events.length !== 1 || genesis.package !== packageCid || await calculatePackageCid(files) !== packageCid) {
+        throw new UserError('NFT publication must contain its signed genesis and package');
+      }
+    }
     const hasConsumptionClaims = CoreOwnableService.hasConsumptionClaims(chain);
     const historicalConsumption = hasConsumptionClaims && !CoreOwnableService.hasBoundConsumptionClaims(chain);
     if (historicalConsumption && !allowHistoricalConsumption) {
@@ -852,13 +934,31 @@ export class OwnableService {
       const freshness = this.replay.freshness(indexedEvents, appliedReplayKeys, ignoredReplayKeys);
 
       const info = await coreOwnables.rpc(chain.id).query({ get_info: {} }, replay.stateDump);
-      const owner = String(info.owner ?? '').toLowerCase();
-      if (!owner) throw new UserError('Unable to derive owner from replayed state');
+      let owner: string | null = String(info.owner ?? '').toLowerCase();
+      let nftInfo: NFTInfo | null;
+      let nftDeploymentBlock: string | undefined;
+      if (automaticNft) {
+        try {
+          nftInfo = readNftInfo(info, chain.id);
+          const issuer = chain.events[0].signerAddress;
+          if (info.issuer?.toLowerCase() !== issuer?.toLowerCase() || nftInfo.network !== network.caip2
+            || genesis.nft.network !== nftInfo.network || genesis.nft.address.toLowerCase() !== nftInfo.address) {
+            throw new Error('NFT metadata differs from signed genesis');
+          }
+          const reader = this.nftReader(network);
+          await reader.verifyGenesis(chain);
+          nftDeploymentBlock = (await reader.verifyCollection(nftInfo, issuer)).deploymentBlock;
+          const ownership = await reader.ownership(nftInfo);
+          owner = ownership.status === 'minted' ? ownership.holder.toLowerCase() : null;
+        } catch (error) { return invalidBundle(error); }
+      } else {
+        if (!owner) throw new UserError('Unable to derive owner from replayed state');
+        nftInfo = await this.deriveNftInfo(chain, info);
+      }
 
       const latestAppliedPublicEventId = indexedEventsWithRowId
         .filter(({ event }) => appliedReplayKeys.has(replayKey(event))).at(-1)?.rowId ?? null;
 
-      const nftInfo = await this.deriveNftInfo(chain, info);
 
       return {
         anchorVerification,
@@ -866,7 +966,8 @@ export class OwnableService {
         ignoredPublicEvents: replay.ignoredPublicEvents,
         nftInfo,
         ownerNetwork,
-        ownerAccount: this.deriveOwnerAccount(owner, ownerNetwork),
+        ownerAccount: owner ? this.deriveOwnerAccount(owner, ownerNetwork) : null,
+        nftDeploymentBlock,
         owner,
         latestAppliedPublicEventId: latestAppliedPublicEventId ?? null,
         ...(consumption && !consumption.verified ? { missingConsumptionAnchors: true } : {}),
@@ -1091,17 +1192,18 @@ export class OwnableService {
   }
 
   streamAvailableOwnables(ownerAddress: string, network: HubNetworkContext): Observable<MessageEvent> {
-    if (!this.config.isLocalDevRecipientDiscoveryEnabled()) {
+    const localDiscovery = this.config.isLocalDevRecipientDiscoveryEnabled();
+    if (!localDiscovery && !this.config.isPublicTestnetNftDiscoveryEnabled(network)) {
       throw new UserError('RECIPIENT_DISCOVERY_DISABLED');
     }
 
     const owner = this.ownerAccountForAddress(ownerAddress, network);
     return this.ownableTransport.watchAvailableOwnables().pipe(
-      filter((message) => message.owner === owner),
+      filter((message) => message.owner === owner && (localDiscovery || message.verifiedNft === true)),
       map(
         (message): MessageEvent => ({
           type: 'available-ownable',
-          data: message,
+          data: { owner: message.owner, entry: message.entry },
         }),
       ),
     );
@@ -1200,6 +1302,7 @@ export class OwnableService {
     }
     const entry = await this.availableEntry(prepared, replayState);
     await this.hubState.publishQuarantinedUpload({
+      nftDeploymentBlock: replayState.nftDeploymentBlock,
       nftNetwork: replayState.nftInfo?.network,
       nftContractAddress: replayState.nftInfo?.address,
       nftTokenId: replayState.nftInfo?.id,
@@ -1213,7 +1316,7 @@ export class OwnableService {
       owner: replayState.owner,
       ownerAccount: replayState.ownerAccount,
       latestAppliedPublicEventId: replayState.latestAppliedPublicEventId,
-      notification: { owner: replayState.ownerAccount, entry },
+      notification: { owner: replayState.ownerAccount, entry, ...(replayState.nftDeploymentBlock ? { verifiedNft: true } : {}) },
     });
     return {
       status: 'available',
@@ -1431,12 +1534,15 @@ export class OwnableService {
     owner: string;
     entries: AvailableOwnableEntry[];
   }> {
-    if (!this.config.isLocalDevRecipientDiscoveryEnabled()) {
+    const localDiscovery = this.config.isLocalDevRecipientDiscoveryEnabled();
+    if (!localDiscovery && !this.config.isPublicTestnetNftDiscoveryEnabled(network)) {
       throw new UserError('RECIPIENT_DISCOVERY_DISABLED');
     }
 
     const normalizedOwnerAccount = this.ownerAccountForAddress(ownerAddress, network);
-    const rows = await this.hubState.listAvailableOwnablesByOwnerAccount(normalizedOwnerAccount);
+    const rows = localDiscovery
+      ? await this.hubState.listAvailableOwnablesByOwnerAccount(normalizedOwnerAccount)
+      : await this.hubState.listAvailableOwnablesByOwnerAccount(normalizedOwnerAccount, true);
     const entries = await Promise.all(
       rows.map(async (row): Promise<AvailableOwnableEntry> => {
         const metadata = await this.readAvailableOwnablePackageMetadata(row.packageCid);

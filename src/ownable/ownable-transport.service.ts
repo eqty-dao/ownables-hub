@@ -31,6 +31,7 @@ export interface AvailableOwnableDiscoveryEntry {
 
 export interface AvailableOwnableDiscoveryMessage {
   owner: string;
+  verifiedNft?: boolean;
   entry: AvailableOwnableDiscoveryEntry;
 }
 
