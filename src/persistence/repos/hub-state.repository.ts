@@ -782,7 +782,7 @@ export class HubStateRepository {
             'ownables_available_ownables',
             JSON.stringify({
               transition: { recordId, ownerAccount: account, ownerStateVersion: changed.rows[0].version },
-              notification: { owner: account, entry },
+              notification: { owner: account, entry, verifiedNft: true },
             }),
           ]);
         } else if (updated.rowCount) {
@@ -796,7 +796,7 @@ export class HubStateRepository {
     });
   }
 
-  async listAvailableOwnablesByOwnerAccount(ownerAccount: string): Promise<AvailableOwnableRow[]> {
+  async listAvailableOwnablesByOwnerAccount(ownerAccount: string, verifiedNftOnly = false): Promise<AvailableOwnableRow[]> {
     const result = await this.db.query<AvailableOwnableRow>(
       `SELECT
          os.ownable_id AS "ownableId",
@@ -814,6 +814,7 @@ export class HubStateRepository {
        FROM ownable_owner_state os
        INNER JOIN ownable_records o ON o.id = os.ownable_id
        WHERE os.current_owner_account = $1
+         ${verifiedNftOnly ? 'AND o.nft_deployment_block IS NOT NULL AND o.nft_observed_block IS NOT NULL' : ''}
        ORDER BY os.updated_at DESC, os.ownable_id ASC, os.owner_state_version ASC`,
       [ownerAccount],
     );

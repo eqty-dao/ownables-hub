@@ -1192,17 +1192,18 @@ export class OwnableService {
   }
 
   streamAvailableOwnables(ownerAddress: string, network: HubNetworkContext): Observable<MessageEvent> {
-    if (!this.config.isLocalDevRecipientDiscoveryEnabled()) {
+    const localDiscovery = this.config.isLocalDevRecipientDiscoveryEnabled();
+    if (!localDiscovery && !this.config.isPublicTestnetNftDiscoveryEnabled(network)) {
       throw new UserError('RECIPIENT_DISCOVERY_DISABLED');
     }
 
     const owner = this.ownerAccountForAddress(ownerAddress, network);
     return this.ownableTransport.watchAvailableOwnables().pipe(
-      filter((message) => message.owner === owner),
+      filter((message) => message.owner === owner && (localDiscovery || message.verifiedNft === true)),
       map(
         (message): MessageEvent => ({
           type: 'available-ownable',
-          data: message,
+          data: { owner: message.owner, entry: message.entry },
         }),
       ),
     );
@@ -1315,7 +1316,7 @@ export class OwnableService {
       owner: replayState.owner,
       ownerAccount: replayState.ownerAccount,
       latestAppliedPublicEventId: replayState.latestAppliedPublicEventId,
-      notification: { owner: replayState.ownerAccount, entry },
+      notification: { owner: replayState.ownerAccount, entry, ...(replayState.nftDeploymentBlock ? { verifiedNft: true } : {}) },
     });
     return {
       status: 'available',
@@ -1533,12 +1534,15 @@ export class OwnableService {
     owner: string;
     entries: AvailableOwnableEntry[];
   }> {
-    if (!this.config.isLocalDevRecipientDiscoveryEnabled()) {
+    const localDiscovery = this.config.isLocalDevRecipientDiscoveryEnabled();
+    if (!localDiscovery && !this.config.isPublicTestnetNftDiscoveryEnabled(network)) {
       throw new UserError('RECIPIENT_DISCOVERY_DISABLED');
     }
 
     const normalizedOwnerAccount = this.ownerAccountForAddress(ownerAddress, network);
-    const rows = await this.hubState.listAvailableOwnablesByOwnerAccount(normalizedOwnerAccount);
+    const rows = localDiscovery
+      ? await this.hubState.listAvailableOwnablesByOwnerAccount(normalizedOwnerAccount)
+      : await this.hubState.listAvailableOwnablesByOwnerAccount(normalizedOwnerAccount, true);
     const entries = await Promise.all(
       rows.map(async (row): Promise<AvailableOwnableEntry> => {
         const metadata = await this.readAvailableOwnablePackageMetadata(row.packageCid);

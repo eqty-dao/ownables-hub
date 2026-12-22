@@ -250,6 +250,10 @@ export class ConfigService {
     return this.config.env !== 'production' && parseOptionalBoolean('LOCAL_DEV_RECIPIENT_DISCOVERY_ENABLED');
   }
 
+  isPublicTestnetNftDiscoveryEnabled(network: HubNetworkContext): boolean {
+    return network.slug === 'base-sepolia' && parseOptionalBoolean('PUBLIC_TESTNET_NFT_DISCOVERY_ENABLED');
+  }
+
   private createHubNetworkContext(slug: HubNetwork): HubNetworkContext {
     const isMainnet = slug === 'base';
     const prefix = isMainnet ? 'MAINNET' : 'TESTNET';
