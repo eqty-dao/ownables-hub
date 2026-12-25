@@ -2322,27 +2322,27 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@ownables/adapter-viem@npm:0.20.0":
-  version: 0.20.0
-  resolution: "@ownables/adapter-viem@npm:0.20.0"
+"@ownables/adapter-viem@npm:0.21.0":
+  version: 0.21.0
+  resolution: "@ownables/adapter-viem@npm:0.21.0"
   dependencies:
-    "@ownables/core": "npm:0.20.0"
+    "@ownables/core": "npm:0.21.0"
     eqty-core: "npm:^1.1.1"
     viem: "npm:^2.47.4"
-  checksum: 10c0/1b217dbb701054f5d6d16b985683e9fadf9a9fe1350d8b1499de52e0f3d2e8d04b0126fdf0c8b6accc56c92029dda76d4116acc4bcb03b6bc72de12494b78c67
+  checksum: 10c0/c6700507a15132d8dcacb7de1bed230970fd231ae5132c2662cd65bee8848f37b7253ea0f993c1224be9ccec354d9680cb79ec067d61829e176dd62e9671a53d
   languageName: node
   linkType: hard
 
-"@ownables/core@npm:0.20.0":
-  version: 0.20.0
-  resolution: "@ownables/core@npm:0.20.0"
+"@ownables/core@npm:0.21.0":
+  version: 0.21.0
+  resolution: "@ownables/core@npm:0.21.0"
   dependencies:
     blockstore-core: "npm:^6.1.2"
     cbor-x: "npm:^1.6.0"
     eqty-core: "npm:^1.1.1"
     ipfs-unixfs-importer: "npm:^16.1.4"
     jszip: "npm:^3.10.1"
-  checksum: 10c0/1b5fde981e328f99d1963ec4a21e056718645c991e7a1aa9a8c266fca2a8b82ef389bea0bf2d57fb48097b866283184586fd53645bba812ba4e99894b3a8abc8
+  checksum: 10c0/9f22be51d3ef3b24324068ec9f8c4e646ee92c5bf778ee7dac3f5a600397be15640f60055bcd80db1566c25db7480b677f3ee3baf6fc2d56108e2bc9e77c0330
   languageName: node
   linkType: hard
 
@@ -2359,9 +2359,9 @@ __metadata:
     "@nestjs/schematics": "npm:^11.1.0"
     "@nestjs/swagger": "npm:^11.4.4"
     "@nestjs/testing": "npm:^11.1.24"
-    "@ownables/adapter-viem": "npm:0.20.0"
-    "@ownables/core": "npm:0.20.0"
-    "@ownables/platform-node": "npm:0.20.0"
+    "@ownables/adapter-viem": "npm:0.21.0"
+    "@ownables/core": "npm:0.21.0"
+    "@ownables/platform-node": "npm:0.21.0"
     "@semantic-release/commit-analyzer": "npm:^13.0.1"
     "@semantic-release/github": "npm:^12.0.8"
     "@semantic-release/release-notes-generator": "npm:^14.1.1"
@@ -2401,17 +2401,17 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@ownables/platform-node@npm:0.20.0":
-  version: 0.20.0
-  resolution: "@ownables/platform-node@npm:0.20.0"
+"@ownables/platform-node@npm:0.21.0":
+  version: 0.21.0
+  resolution: "@ownables/platform-node@npm:0.21.0"
   dependencies:
     "@babel/core": "npm:^7.28.4"
-    "@ownables/core": "npm:0.20.0"
+    "@ownables/core": "npm:0.21.0"
     any-bucket: "npm:^0.1.6"
     babel-plugin-remove-import-export: "npm:^1.1.1"
     cbor-x: "npm:^1.6.0"
     jszip: "npm:^3.10.1"
-  checksum: 10c0/4245339306aacc0b3059841981059ddfd7d58d85d382df9930ba0e79c3da10ffd23dd2d50205cb17802afe1ab96d80e96f5c28a3c8d6f5e0bf4b753ea8d68977
+  checksum: 10c0/a7a5d424cb8a44628c8f7cfa204fac28029990f876dff1b6bcf83d93c01eeed45bb8ca4dff615d47018322e30fcebeaf6990898d4f3ebe429f90db42bd0d6968
   languageName: node
   linkType: hard
 
